@@ -1,0 +1,13 @@
+numpy
+pandas
+scipy
+matplotlib
+seaborn
+plotly
+scikit-learn
+statsmodels
+lightgbm
+scikit-uplift
+jupyter
+ipykernel
+streamlit
