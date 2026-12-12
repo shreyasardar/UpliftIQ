@@ -1,0 +1,19 @@
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install dashboard dependencies
+COPY requirements.txt .
+
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir streamlit pandas requests numpy
+
+# Copy dashboard application
+COPY dashboard/ ./dashboard/
+
+# Streamlit port
+EXPOSE 8501
+
+# Start Streamlit
+CMD ["python", "-m", "streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0", "--server.port=8501"]

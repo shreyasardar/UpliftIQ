@@ -7,7 +7,13 @@ plotly
 scikit-learn
 statsmodels
 lightgbm
-scikit-uplift
+scikit-learn==1.6.1
 jupyter
 ipykernel
 streamlit
+
+fastapi
+uvicorn[standard]
+duckdb
+pytest
+httpx
