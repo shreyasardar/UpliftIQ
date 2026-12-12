@@ -74,3 +74,73 @@ def save_prediction(
 
     finally:
         connection.close()
+
+def initialize_campaign_table():
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            CREATE SEQUENCE IF NOT EXISTS campaign_id_seq
+            START 1
+        """)
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS campaign_history (
+                campaign_id BIGINT PRIMARY KEY,
+                dataset VARCHAR NOT NULL,
+                model VARCHAR NOT NULL,
+                budget_percentage DOUBLE NOT NULL,
+                total_customers INTEGER NOT NULL,
+                customers_to_target INTEGER NOT NULL,
+                targeted_customers JSON NOT NULL,
+                expected_incremental_visits DOUBLE NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        print("Campaign history table initialized!")
+
+    finally:
+        connection.close()
+
+
+def save_campaign(
+    dataset,
+    model,
+    budget_percentage,
+    total_customers,
+    customers_to_target,
+    targeted_customers,
+    expected_incremental_visits
+):
+    connection = get_connection()
+
+    try:
+        connection.execute("""
+            INSERT INTO campaign_history (
+                campaign_id,
+                dataset,
+                model,
+                budget_percentage,
+                total_customers,
+                customers_to_target,
+                targeted_customers,
+                expected_incremental_visits
+            )
+            VALUES (
+                nextval('campaign_id_seq'),
+                ?, ?, ?, ?, ?, ?, ?
+            )
+        """, [
+            dataset,
+            model,
+            budget_percentage,
+            total_customers,
+            customers_to_target,
+            targeted_customers if isinstance(targeted_customers, str)
+            else json.dumps(targeted_customers),
+            float(expected_incremental_visits)
+        ])
+
+    finally:
+        connection.close()

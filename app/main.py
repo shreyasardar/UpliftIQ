@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 from app.database import (
     get_connection,
     initialize_database,
-    save_prediction
+    initialize_campaign_table,
+    save_prediction,
+    save_campaign
 )
 
 from app.campaign_service import optimize_campaign
@@ -42,6 +44,8 @@ async def lifespan(app: FastAPI):
     global criteo_bundle, hillstrom_bundle
 
     initialize_database()
+    initialize_campaign_table()
+
 
     criteo_bundle = load_criteo_models()
     hillstrom_bundle = load_hillstrom_models()
@@ -106,7 +110,7 @@ class CampaignOptimizationRequest(BaseModel):
     dataset: Literal["Criteo", "Hillstrom"]
     model: Literal["s_learner", "t_learner", "x_learner"]
     budget_percentage: float = Field(gt=0, le=100)
-    customers: list[dict]
+    customers: list[CriteoCustomer | HillstromCustomer]
 
 
 # =====================================================
@@ -369,9 +373,11 @@ def campaign_optimization(
                 )
 
             customer_data = [
-                CriteoCustomer(**customer).model_dump()
-                for customer in request.customers
-            ]
+    customer.model_dump()
+    if isinstance(customer, CriteoCustomer)
+    else CriteoCustomer(**customer).model_dump()
+    for customer in request.customers
+]
 
             predictions = predict_criteo_uplift(
                 customer_data,
@@ -389,9 +395,11 @@ def campaign_optimization(
                 )
 
             customer_data = [
-                HillstromCustomer(**customer).model_dump()
-                for customer in request.customers
-            ]
+    customer.model_dump()
+    if isinstance(customer, HillstromCustomer)
+    else HillstromCustomer(**customer).model_dump()
+    for customer in request.customers
+]
 
             predictions = predict_hillstrom_uplift(
                 customer_data,
@@ -404,6 +412,17 @@ def campaign_optimization(
             predictions,
             request.budget_percentage
         )
+
+        # Save campaign summary to DuckDB
+        save_campaign(
+    dataset=request.dataset,
+    model=request.model,
+    budget_percentage=request.budget_percentage,
+    total_customers=result["total_customers"],
+    customers_to_target=result["customers_to_target"],
+    targeted_customers=result["targeted_customers"],
+    expected_incremental_visits=result["expected_incremental_visits"]
+)
 
         # Save all customer predictions
         for customer, score in zip(
@@ -433,3 +452,74 @@ def campaign_optimization(
             status_code=400,
             detail=str(error)
         )
+
+
+    
+@app.get("/campaigns")
+def get_campaign_history(
+    dataset: str | None = None,
+    model: str | None = None,
+    limit: int = 50
+):
+    if limit < 1 or limit > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Limit must be between 1 and 500"
+        )
+
+    connection = get_connection()
+
+    try:
+        query = """
+            SELECT
+                campaign_id,
+                dataset,
+                model,
+                budget_percentage,
+                total_customers,
+                customers_to_target,
+                targeted_customers,
+                expected_incremental_visits,
+                created_at
+            FROM campaign_history
+            WHERE 1 = 1
+        """
+
+        parameters = []
+
+        if dataset:
+            query += " AND LOWER(dataset) = LOWER(?)"
+            parameters.append(dataset)
+
+        if model:
+            query += " AND LOWER(model) = LOWER(?)"
+            parameters.append(model)
+
+        query += " ORDER BY campaign_id DESC LIMIT ?"
+        parameters.append(limit)
+
+        rows = connection.execute(
+            query, parameters
+        ).fetchall()
+
+        return {
+            "total_returned": len(rows),
+            "campaigns": [
+                {
+                    "campaign_id": row[0],
+                    "dataset": row[1],
+                    "model": row[2],
+                    "budget_percentage": row[3],
+                    "total_customers": row[4],
+                    "customers_to_target": row[5],
+                    "targeted_customers": json.loads(row[6]),
+                    "expected_incremental_visits": row[7],
+                    "created_at": row[8].isoformat()
+                }
+                for row in rows
+            ]
+        }
+
+    finally:
+        connection.close()
+
